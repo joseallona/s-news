@@ -1,0 +1,8 @@
+# Install in Colab/Kaggle/local-training-only — NOT used by the main backend.
+transformers>=4.40.0
+datasets>=2.18.0
+torch>=2.2.0
+accelerate>=0.30.0
+evaluate
+scikit-learn
+sentencepiece

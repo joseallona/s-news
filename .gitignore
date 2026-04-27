@@ -43,8 +43,11 @@ celerybeat.pid
 .ipynb_checkpoints/
 *.ipynb_checkpoints
 
-# Model artifacts (use Hugging Face Hub or external storage)
-training/models/*/
+# Training data and model artifacts (large, regeneratable; use Hugging Face Hub or external storage)
+training/data/*
+!training/data/.gitkeep
+training/models/*
+!training/models/.gitkeep
 *.bin
 *.safetensors
 *.onnx

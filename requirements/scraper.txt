@@ -1,0 +1,5 @@
+Scrapy==2.11.2
+scrapy-rotating-proxies==0.6.2
+scrapy-playwright==0.0.40
+python-dateutil>=2.9.0
+trafilatura==2.0.0

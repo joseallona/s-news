@@ -1,0 +1,5 @@
+# torch must be installed separately with CPU wheel (see Dockerfile)
+# pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers==3.3.1
+spacy==3.8.2
+datasketch[redis]==1.6.5

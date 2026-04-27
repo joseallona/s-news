@@ -1,0 +1,155 @@
+{% extends "admin/change_list.html" %}
+
+{% block content %}
+
+{# ── Metric cards ─────────────────────────────────────────────────── #}
+<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;border-top:3px solid #6366f1;min-width:160px">
+    <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;font-weight:500">Total</p>
+    <p style="margin:4px 0 6px;font-size:24px;font-weight:700;color:#111827" id="stat-total">{{ stats.total }}</p>
+    <div style="display:flex;gap:12px">
+      <span style="font-size:11px;color:#059669">✓ <span id="stat-published">{{ stats.published }}</span> publicados</span>
+      <span style="font-size:11px;color:#d97706">⏳ <span id="stat-pending-review">{{ stats.pending_review }}</span> en revisión</span>
+    </div>
+  </div>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;border-top:3px solid #8b5cf6;min-width:160px">
+    <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;font-weight:500">Reescritos</p>
+    <p style="margin:4px 0 6px;font-size:24px;font-weight:700;color:#7c3aed" id="stat-rewritten">{{ stats.rewritten }}</p>
+    <div>
+      <span style="font-size:11px;color:#db2777">⏳ <span id="stat-rewrite-pending">{{ stats.rewrite_pending }}</span> pendientes</span>
+    </div>
+  </div>
+
+</div>
+
+{# ── System status panel ──────────────────────────────────────────── #}
+<div id="system-panel" style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:20px;overflow:hidden">
+
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid #e5e7eb;background:#f9fafb">
+    <span style="font-size:12px;font-weight:600;color:#374151;text-transform:uppercase;letter-spacing:.05em">⚙ Estado del sistema</span>
+    <span id="sys-updated" style="font-size:11px;color:#9ca3af">actualizando…</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0">
+
+    {# Active now #}
+    <div style="padding:12px 16px;border-right:1px solid #f3f4f6">
+      <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase">Procesando ahora</p>
+      <div id="sys-active" style="font-size:12px;color:#374151;line-height:1.8">
+        <span style="color:#9ca3af">—</span>
+      </div>
+    </div>
+
+    {# Queues #}
+    <div style="padding:12px 16px;border-right:1px solid #f3f4f6">
+      <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase">Cola de tareas</p>
+      <div style="font-size:12px;line-height:1.8">
+        <div>📝 Reescrituras: <strong id="q-rewrite">—</strong></div>
+        <div>⚙️ General: <strong id="q-celery">—</strong></div>
+      </div>
+    </div>
+
+    {# Recent completions #}
+    <div style="padding:12px 16px">
+      <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase">Últimas tareas (5 min)</p>
+      <div id="sys-recent" style="font-size:12px;color:#374151;line-height:1.8">
+        <span style="color:#9ca3af">—</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+{{ block.super }}
+
+<script>
+const ICONS = {
+  approved:   { icon: '✅', tip: 'Aprobado' },
+  failed:     { icon: '❌', tip: 'Falló la verificación' },
+  processing: { icon: '⏳', tip: 'Procesando…' },
+  pending:    { icon: '🕐', tip: 'En cola' },
+  skipped:    { icon: '—',  tip: 'Omitido' },
+};
+
+async function refreshStats() {
+  try {
+    const d = await fetch('stats/').then(r => r.json());
+    document.getElementById('stat-total').textContent           = d.total;
+    document.getElementById('stat-published').textContent       = d.published;
+    document.getElementById('stat-pending-review').textContent  = d.pending_review;
+    document.getElementById('stat-rewritten').textContent       = d.rewritten;
+    document.getElementById('stat-rewrite-pending').textContent = d.rewrite_pending;
+  } catch (e) {}
+}
+
+async function refreshRows() {
+  const checkboxes = document.querySelectorAll('input[name="_selected_action"]');
+  if (!checkboxes.length) return;
+  const ids = Array.from(checkboxes).map(cb => cb.value).join(',');
+  try {
+    const d = await fetch('row-status/?ids=' + ids).then(r => r.json());
+    d.updates.forEach(({ id, rewrite_status }) => {
+      const cb = document.querySelector(`input[name="_selected_action"][value="${id}"]`);
+      const cell = cb?.closest('tr')?.querySelector('.field-rewrite_badge');
+      if (!cell) return;
+      const { icon, tip } = ICONS[rewrite_status] || { icon: '?', tip: rewrite_status };
+      cell.innerHTML = `<span title="${tip}" style="cursor:default">${icon}</span>`;
+    });
+  } catch (e) {}
+}
+
+async function refreshSystem() {
+  try {
+    const d = await fetch('system-status/').then(r => r.json());
+
+    // Active tasks
+    const activeEl = document.getElementById('sys-active');
+    const lines = [];
+    if (d.processing && d.processing.length) {
+      d.processing.forEach(a => {
+        lines.push(`⏳ Reescribiendo: <em>${a.title.substring(0, 45)}…</em>`);
+      });
+    }
+    if (d.running_jobs && d.running_jobs.length) {
+      d.running_jobs.forEach(j => {
+        lines.push(`📰 Raspando: <em>${j.source}</em> (desde ${j.since})`);
+      });
+    }
+    activeEl.innerHTML = lines.length ? lines.join('<br>') : '<span style="color:#9ca3af">Sin tareas activas</span>';
+
+    // Queues
+    document.getElementById('q-rewrite').textContent = d.queues.rewrite ?? '—';
+    document.getElementById('q-celery').textContent  = d.queues.celery ?? '—';
+
+    // Recent
+    const recentEl = document.getElementById('sys-recent');
+    if (d.recent && d.recent.length) {
+      const statusColor = { SUCCESS: '#059669', FAILURE: '#dc2626', PENDING: '#d97706' };
+      recentEl.innerHTML = d.recent.map(r => {
+        const col = statusColor[r.status] || '#374151';
+        return `<span style="color:${col}">${r.icon} ${r.label}</span> <span style="color:#9ca3af">${r.elapsed}</span>`;
+      }).join('<br>');
+    } else {
+      recentEl.innerHTML = '<span style="color:#9ca3af">Sin actividad reciente</span>';
+    }
+
+    // Timestamp
+    const now = new Date();
+    document.getElementById('sys-updated').textContent =
+      `actualizado ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
+  } catch (e) {
+    document.getElementById('sys-updated').textContent = 'error al actualizar';
+  }
+}
+
+// Initial load + intervals
+refreshStats();
+refreshSystem();
+setInterval(refreshStats, 5000);
+setInterval(refreshRows, 5000);
+setInterval(refreshSystem, 3000);
+</script>
+{% endblock %}

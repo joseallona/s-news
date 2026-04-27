@@ -1,0 +1,4 @@
+-r requirements/base.txt
+-r requirements/nlp.txt
+-r requirements/scraper.txt
+-r requirements/api.txt

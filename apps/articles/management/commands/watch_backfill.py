@@ -120,17 +120,22 @@ class Command(BaseCommand):
         )
         out.append('')
 
-        # Per-bias coverage
-        out.append(f'{BOLD}Per-bias coverage:{RESET}')
+        # Per-bias coverage + per-bias rate (delta since session start, articles/min)
+        out.append(f'{BOLD}Per-bias coverage:{RESET}     {DIM}rate (this session){RESET}')
         for b in BIASES:
             n = counts[b]
             p = (n / total * 100) if total else 0
+            bias_delta = n - start_counts.get(b, 0)
+            bias_rate  = (bias_delta / elapsed * 60) if elapsed > 0 else 0
             label = f'{b:<8}'
-            out.append(f'  {label} {DIM}{bar(p, width=20)}{RESET}  {p:5.1f}%  ({n}/{total})')
+            out.append(
+                f'  {label} {DIM}{bar(p, width=20)}{RESET}  {p:5.1f}%  '
+                f'({n}/{total})  {DIM}+{bias_delta}{RESET}  {bias_rate:5.2f}/min'
+            )
         out.append('')
 
-        # Rate, elapsed, ETA
-        out.append(f'{BOLD}Rate:{RESET}      {rate_per_min:5.2f} articles/min')
+        # Overall rate, elapsed, ETA
+        out.append(f'{BOLD}Rate:{RESET}      {rate_per_min:5.2f} articles/min (all-four complete)')
         out.append(f'{BOLD}Delta:{RESET}     +{delta} since started')
         out.append(f'{BOLD}Elapsed:{RESET}   {fmt_eta(elapsed)}')
         out.append(f'{BOLD}ETA:{RESET}       {fmt_eta(eta)}')

@@ -106,7 +106,7 @@ services:
 
   celery-rewrite:
     build: .
-    command: celery -A config worker -l info --queues rewrite --concurrency 3
+    command: celery -A config worker -l info --queues rewrite --concurrency 1
     volumes:
       - .:/app
     env_file: .env

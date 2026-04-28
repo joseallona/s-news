@@ -6,9 +6,9 @@ from .models import Source, Proxy
 
 @admin.register(Source)
 class SourceAdmin(ModelAdmin):
-    list_display = ['name', 'country_flag', 'topic', 'active', 'rewrite_enabled', 'scrape_interval', 'last_scraped_at']
+    list_display = ['name', 'country_flag', 'topic', 'active', 'rewrite_enabled', 'scrape_interval', 'last_scraped_at', 'discovery_note']
     list_filter = ['active', 'rewrite_enabled', 'topic', 'country']
-    search_fields = ['name', 'url']
+    search_fields = ['name', 'url', 'discovery_note']
     readonly_fields = ['last_scraped_at', 'created_at']
     actions = ['activate_and_scrape', 'run_now', 'deactivate', 'stop_article_tasks']
 

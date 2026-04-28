@@ -63,17 +63,43 @@ def _score(source: dict, subjects: list[str], terms: list[str]) -> float:
     )
 
 
-def _is_reachable(url: str) -> bool:
+_BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
+_PROBE_HEADERS = {
+    "User-Agent": _BROWSER_UA,
+    "Accept": "text/html,application/xhtml+xml,*/*",
+    "Accept-Language": "es,en;q=0.5",
+}
+_PROBE_TIMEOUT = 15
+# Anti-bot statuses that indicate the URL exists; the Scrapy spider with proxies
+# can usually get through where this lightweight probe cannot.
+_ANTIBOT_STATUSES = {403, 429, 503}
+
+
+def _probe(url: str) -> tuple[bool, str]:
+    """Return (reachable, note). note is empty on success, otherwise a short reason."""
     import httpx
     try:
-        r = httpx.head(url, timeout=8, follow_redirects=True,
-                       headers={"User-Agent": "Mozilla/5.0 (compatible; snews/1.0)"})
-        if r.status_code == 405:
-            r = httpx.get(url, timeout=8, follow_redirects=True,
-                          headers={"User-Agent": "Mozilla/5.0 (compatible; snews/1.0)"})
-        return r.status_code < 400
-    except Exception:
-        return False
+        r = httpx.head(url, timeout=_PROBE_TIMEOUT, follow_redirects=True, headers=_PROBE_HEADERS)
+        if r.status_code == 405 or r.status_code in _ANTIBOT_STATUSES:
+            r = httpx.get(url, timeout=_PROBE_TIMEOUT, follow_redirects=True, headers=_PROBE_HEADERS)
+        if r.status_code < 400:
+            return True, ''
+        if r.status_code in _ANTIBOT_STATUSES:
+            return True, ''  # anti-bot — Scrapy with proxies will handle it
+        return False, f'HTTP {r.status_code}'
+    except httpx.TimeoutException:
+        return False, 'timeout'
+    except httpx.HTTPError as exc:
+        return False, f'{type(exc).__name__}'
+    except Exception as exc:
+        return False, f'{type(exc).__name__}: {str(exc)[:60]}'
+
+
+def _is_reachable(url: str) -> bool:
+    return _probe(url)[0]
 
 
 def discover(
@@ -143,24 +169,34 @@ def discover(
     candidates = candidates[: limit * 2]
 
     if check_reachability and candidates:
-        candidates = _filter_reachable(candidates)
+        candidates = _annotate_reachability(candidates)
+    else:
+        for c in candidates:
+            c['reachable'] = True
+            c['discovery_note'] = ''
 
     return candidates[:limit]
 
 
-def _filter_reachable(candidates: list[dict]) -> list[dict]:
-    reachable = []
+def _annotate_reachability(candidates: list[dict]) -> list[dict]:
+    """Probe every candidate. Annotate each with `reachable` and `discovery_note`.
+    Does NOT filter — callers can decide what to do with unreachable entries
+    (e.g. create as inactive sources for manual review)."""
     with ThreadPoolExecutor(max_workers=10) as pool:
-        futures = {pool.submit(_is_reachable, c["url"]): c for c in candidates}
+        futures = {pool.submit(_probe, c["url"]): c for c in candidates}
         for future in as_completed(futures):
             c = futures[future]
             try:
-                ok = future.result()
-            except Exception:
-                ok = False
-            if ok:
-                reachable.append(c)
-            else:
-                logger.debug("Dropping unreachable: %s", c["url"])
-    reachable.sort(key=lambda x: (x.get("country", "INT") != "INT", x["relevance_score"]), reverse=True)
-    return reachable
+                ok, note = future.result()
+            except Exception as exc:
+                ok, note = False, f'{type(exc).__name__}'
+            c['reachable'] = ok
+            c['discovery_note'] = '' if ok else f'unreachable: {note}'
+            if not ok:
+                logger.info("Probe failed for %s — %s (will create as inactive)", c["url"], note)
+    # Sort: reachable first, then domestic, then by score
+    candidates.sort(
+        key=lambda x: (x['reachable'], x.get("country", "INT") != "INT", x["relevance_score"]),
+        reverse=True,
+    )
+    return candidates

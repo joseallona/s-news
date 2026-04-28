@@ -12,6 +12,8 @@ class Source(models.Model):
     country = models.CharField(max_length=3, blank=True, help_text="ISO 2-letter country code of the outlet (ES, AR, MX…)")
     last_scraped_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    discovery_note = models.CharField(max_length=200, blank=True,
+        help_text="Set during source discovery when the URL probe failed. Source is created as inactive; review and reactivate manually.")
 
     def __str__(self):
         return self.name

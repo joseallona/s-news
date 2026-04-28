@@ -64,22 +64,27 @@ def generate_ontology_and_discover(topic_id: int) -> None:
         return
 
     created = 0
+    created_inactive = 0
     for item in suggestions:
+        reachable = item.get('reachable', True)
         _, was_created = Source.objects.get_or_create(
             url=item['url'],
             defaults={
                 'name': item['name'],
                 'topic': topic,
-                'active': True,
+                'active': reachable,
                 'country': item.get('country', ''),
                 'scrape_config': {},
+                'discovery_note': item.get('discovery_note', ''),
             },
         )
         if was_created:
             created += 1
+            if not reachable:
+                created_inactive += 1
 
     _set_status(topic_id, Topic.DiscoveryStatus.COMPLETED)
     logger.info(
-        "Topic '%s': ontology generated + %d source(s) discovered (%d new) — deterministic",
-        topic.name, len(suggestions), created,
+        "Topic '%s': ontology generated + %d source(s) discovered (%d new, %d inactive due to probe failure)",
+        topic.name, len(suggestions), created, created_inactive,
     )

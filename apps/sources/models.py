@@ -3,8 +3,9 @@ from django.db import models
 
 class Source(models.Model):
     name = models.CharField(max_length=200)
-    url = models.URLField(max_length=2048)
-    topic = models.ForeignKey('topics.Topic', on_delete=models.CASCADE, related_name='sources')
+    url = models.URLField(max_length=2048, unique=True)
+    topics = models.ManyToManyField('topics.Topic', related_name='sources',
+        help_text="Topics this source feeds. The relevance pipeline picks the best-scoring topic per article at scrape time.")
     scrape_config = models.JSONField(default=dict, blank=True, help_text="Spider config: selectors, pagination, sections to crawl")
     active = models.BooleanField(default=True)
     rewrite_enabled = models.BooleanField(default=True)

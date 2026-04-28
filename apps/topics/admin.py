@@ -1,24 +1,10 @@
 from django.contrib import admin, messages
 from django.utils.html import format_html
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import ModelAdmin
 
 from ontology import generator
 from .models import Topic
 from .forms import TopicAdminForm
-
-
-class SourceInline(TabularInline):
-    model = None  # assigned in get_inlines
-    extra = 0
-    fields = ['name', 'url', 'active', 'scrape_interval', 'last_scraped_at']
-    readonly_fields = ['last_scraped_at']
-    show_change_link = True
-    verbose_name = 'Fuente'
-    verbose_name_plural = 'Fuentes descubiertas'
-    help_texts = {'scrape_interval': 'Frecuencia de scraping en minutos (ej. 60 = cada hora, 1440 = una vez al día)'}
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).order_by('active', 'name')
 
 
 @admin.register(Topic)
@@ -36,13 +22,6 @@ class TopicAdmin(ModelAdmin):
         'created_at', 'updated_at',
     ]
     actions = ['generate_ontology', 'discover_sources', 'regenerate_taxonomy']
-
-    def get_inlines(self, request, obj):
-        if obj is None:
-            return []
-        from apps.sources.models import Source
-        SourceInline.model = Source
-        return [SourceInline]
 
     # --- list display ---
 

@@ -23,15 +23,25 @@ class NewsSpider(scrapy.Spider):
 
     def _bootstrap(self):
         from apps.sources.models import Source
-        source = Source.objects.select_related('topic').get(pk=self.source_id)
+        source = Source.objects.prefetch_related('topics').get(pk=self.source_id)
         self.source = source
         self.config = source.scrape_config
-        self.topic_id = source.topic_id
-        self.ontology = source.topic.ontology
-        self.relevance_threshold = source.topic.relevance_threshold
         self.source_country = source.country or ''
-        self.focus_country = source.topic.focus_country or ''
-        self.international_pct = source.topic.international_pct
+        # Build the candidate-topic list once. RelevancePipeline picks the best topic
+        # per article from this list.
+        self.candidate_topics = [
+            {
+                'topic_id': t.id,
+                'ontology': t.ontology,
+                'relevance_threshold': t.relevance_threshold,
+                'focus_country': t.focus_country or '',
+                'international_pct': t.international_pct,
+            }
+            for t in source.topics.all()
+            if t.ontology
+        ]
+        if not self.candidate_topics:
+            raise ValueError(f"Source {self.source_id} has no topic with an ontology")
 
     def start_requests(self):
         yield scrapy.Request(self.source.url, callback=self.parse_listing)
@@ -89,12 +99,8 @@ class NewsSpider(scrapy.Spider):
             content_markdown=content_markdown.strip(),
             published_at=self._date(response),
             source_id=self.source_id,
-            topic_id=self.topic_id,
-            ontology=self.ontology,
-            relevance_threshold=self.relevance_threshold,
+            candidate_topics=self.candidate_topics,
             source_country=self.source_country,
-            focus_country=self.focus_country,
-            international_pct=self.international_pct,
             author=metadata.get('author', ''),
             section=metadata.get('section', ''),
             tags=metadata.get('tags', []),

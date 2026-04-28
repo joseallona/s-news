@@ -6,11 +6,16 @@ from .models import Source, Proxy
 
 @admin.register(Source)
 class SourceAdmin(ModelAdmin):
-    list_display = ['name', 'country_flag', 'topic', 'active', 'rewrite_enabled', 'scrape_interval', 'last_scraped_at', 'discovery_note']
-    list_filter = ['active', 'rewrite_enabled', 'topic', 'country']
+    list_display = ['name', 'country_flag', 'topics_display', 'active', 'rewrite_enabled', 'scrape_interval', 'last_scraped_at', 'discovery_note']
+    list_filter = ['active', 'rewrite_enabled', 'topics', 'country']
     search_fields = ['name', 'url', 'discovery_note']
     readonly_fields = ['last_scraped_at', 'created_at']
+    filter_horizontal = ['topics']
     actions = ['activate_and_scrape', 'run_now', 'deactivate', 'stop_article_tasks']
+
+    def topics_display(self, obj):
+        return ', '.join(t.name for t in obj.topics.all()) or '—'
+    topics_display.short_description = 'Topics'
 
     def activate_and_scrape(self, request, queryset):
         from tasks.scrape import scrape_source

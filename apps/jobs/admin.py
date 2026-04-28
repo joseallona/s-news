@@ -10,7 +10,7 @@ from .models import ScrapeJob, APIKey
 @admin.register(ScrapeJob)
 class ScrapeJobAdmin(ModelAdmin):
     list_display = ['source', 'status_badge', 'articles_found', 'duplicates_found', 'duration', 'started_at']
-    list_filter = ['status', 'source__topic']
+    list_filter = ['status', 'source__topics']
     readonly_fields = ['source', 'status', 'started_at', 'finished_at',
                        'articles_found', 'duplicates_found', 'errors_display', 'created_at']
     fields = ['source', 'status', 'articles_found', 'duplicates_found',

@@ -20,13 +20,14 @@ def scrape_source(self, source_id: int) -> dict:
     from apps.articles.models import Article
 
     try:
-        source = Source.objects.select_related('topic').get(pk=source_id)
+        source = Source.objects.prefetch_related('topics').get(pk=source_id)
     except Source.DoesNotExist:
         logger.error("Source %d not found", source_id)
         return {}
 
-    if not source.active or not source.topic.ontology:
-        logger.warning("Source %d skipped (inactive or missing ontology)", source_id)
+    topics_with_ontology = [t for t in source.topics.all() if t.ontology]
+    if not source.active or not topics_with_ontology:
+        logger.warning("Source %d skipped (inactive or no topic with ontology)", source_id)
         return {}
 
     job = ScrapeJob.objects.create(
@@ -82,7 +83,8 @@ def scrape_source(self, source_id: int) -> dict:
         semantic_dedup.delay(article_id)
         rewrite_article.delay(article_id)
 
-    maybe_trigger_taxonomy_refresh(source.topic_id)
+    for topic in topics_with_ontology:
+        maybe_trigger_taxonomy_refresh(topic.id)
 
     job.refresh_from_db()
     logger.info("Source %d: saved=%d duplicates=%d", source_id, job.articles_found, job.duplicates_found)

@@ -64,20 +64,24 @@ def generate_ontology_and_discover(topic_id: int) -> None:
         return
 
     created = 0
+    attached = 0
     created_inactive = 0
     for item in suggestions:
         reachable = item.get('reachable', True)
-        _, was_created = Source.objects.get_or_create(
+        source, was_created = Source.objects.get_or_create(
             url=item['url'],
             defaults={
                 'name': item['name'],
-                'topic': topic,
                 'active': reachable,
                 'country': item.get('country', ''),
                 'scrape_config': {},
                 'discovery_note': item.get('discovery_note', ''),
             },
         )
+        # Always attach the source to this topic (M2M — multiple topics can share a source)
+        if not source.topics.filter(pk=topic_id).exists():
+            source.topics.add(topic)
+            attached += 1
         if was_created:
             created += 1
             if not reachable:
@@ -85,6 +89,7 @@ def generate_ontology_and_discover(topic_id: int) -> None:
 
     _set_status(topic_id, Topic.DiscoveryStatus.COMPLETED)
     logger.info(
-        "Topic '%s': ontology generated + %d source(s) discovered (%d new, %d inactive due to probe failure)",
-        topic.name, len(suggestions), created, created_inactive,
+        "Topic '%s': ontology generated + %d source(s) discovered "
+        "(%d new, %d inactive, %d attached to this topic)",
+        topic.name, len(suggestions), created, created_inactive, attached,
     )

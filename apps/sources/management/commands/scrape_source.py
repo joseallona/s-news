@@ -19,16 +19,20 @@ class Command(BaseCommand):
         source_id = options['source_id']
 
         try:
-            source = Source.objects.select_related('topic').get(pk=source_id)
+            source = Source.objects.prefetch_related('topics').get(pk=source_id)
         except Source.DoesNotExist:
             raise CommandError(f"Source {source_id} not found")
 
         if not source.active:
             raise CommandError(f"Source '{source.name}' is inactive")
 
-        if not source.topic.ontology:
+        topics = list(source.topics.all())
+        if not topics:
+            raise CommandError(f"Source '{source.name}' is not attached to any topic")
+        if not any(t.ontology for t in topics):
+            names = ', '.join(t.name for t in topics)
             raise CommandError(
-                f"Topic '{source.topic.name}' has no ontology. "
+                f"None of the source's topics ({names}) has an ontology. "
                 "Run: python manage.py generate_ontology <topic_id>"
             )
 

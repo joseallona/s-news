@@ -117,7 +117,8 @@ def discover(
     all_terms = ontology.get("core_terms", []) + ontology.get("entities", [])
     seen: set[str] = set(existing_domains)
 
-    domestic = []
+    tier1_country = []     # COUNTRY_CATALOG[focus] — always include if focus set
+    tier2_domestic = []    # SUBJECT_CATALOG entries with focus in countries
     international = []
     focus = focus_country.upper() if focus_country and focus_country.upper() != 'INT' else ''
 
@@ -129,7 +130,7 @@ def discover(
                 continue
             seen.add(domain)
             s = _score(source, subjects, all_terms)
-            domestic.append({**source, "country": focus, "relevance_score": s})
+            tier1_country.append({**source, "country": focus, "relevance_score": s})
 
     # --- Tier 2: subject catalog, filtered by focus country ---
     for subject in subjects:
@@ -144,7 +145,7 @@ def discover(
             entry = {**source, "relevance_score": s}
             if focus and focus in source_countries:
                 entry["country"] = focus
-                domestic.append(entry)
+                tier2_domestic.append(entry)
                 seen.add(domain)
             elif not focus:
                 entry["country"] = source_countries[0].upper() if source_countries else ''
@@ -156,11 +157,17 @@ def discover(
                 international.append(entry)
                 seen.add(domain)
 
-    domestic.sort(key=lambda x: x["relevance_score"], reverse=True)
+    tier1_country.sort(key=lambda x: x["relevance_score"], reverse=True)
+    tier2_domestic.sort(key=lambda x: x["relevance_score"], reverse=True)
     international.sort(key=lambda x: x["relevance_score"], reverse=True)
 
-    # Build candidate list: fill domestic first, pad with international if needed
-    candidates = domestic[:limit]
+    # Build candidate list:
+    # 1) ALL Tier 1 catalog entries for the focus country (these are the curated
+    #    domestic outlets — never let topic-keyword scoring squeeze them out)
+    # 2) then Tier 2 subject-matched domestic, sorted by score
+    # 3) then international, only if the domestic pool is thin or no focus is set
+    candidates = list(tier1_country)
+    candidates += tier2_domestic[: max(limit - len(candidates), 0)]
     if len(candidates) < MIN_DOMESTIC or not focus:
         remaining = limit - len(candidates)
         candidates += international[:remaining]

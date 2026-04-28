@@ -18,61 +18,31 @@ _MARKER_RE = re.compile(r'<QUOTE id="(\d+)"\s*/>')
 
 VALID_BIASES = ('neutral', 'left', 'center', 'right')
 
-# Per-bias editorial framing instructions, injected into the rewrite prompt.
+# Stable system prompt — same on every call, can be cached by the runtime.
+# Behaviour previously enforced via verbose rules is now either: (a) implicit in
+# task framing, (b) handled by post-processing (_enforce_headings, _stitch_quotes),
+# or (c) verified after generation (similarity, entity, quote checks).
+_SYSTEM_PROMPT = (
+    "Eres redactor de noticias en español. Reescribe el artículo cambiando vocabulario y "
+    "estructura, conservando todos los hechos, números, entidades y etiquetas <QUOTE id=\"N\"/> "
+    "exactas. Estilo periodístico neutro, longitud similar. Subtítulos con ## sólo si son "
+    "necesarios. Responde sólo con el artículo reescrito."
+)
+
+# Per-bias directive — short and crisp, used per call.
 _BIAS_PROMPTS = {
     'neutral': '',
-    'left': (
-        "ENFOQUE EDITORIAL — IZQUIERDA: redacta con voz editorial de centro-izquierda, "
-        "marcada y reconocible. Enfatiza el impacto en trabajadores, sectores populares y "
-        "comunidades vulnerables; las causas estructurales (concentración, desigualdad, "
-        "ajuste fiscal); el rol del Estado como garante de derechos; y los efectos sociales "
-        "antes que los financieros. Usa términos como 'ajuste', 'precarización', 'recorte', "
-        "'concentración', 'derechos sociales'. Es escéptico ante soluciones de mercado puro. "
-        "No alteres los HECHOS — sólo el marco interpretativo y el orden de los argumentos.\n\n"
-    ),
-    'center': (
-        "ENFOQUE EDITORIAL — CENTRO: redacta con voz editorial moderada e institucional. "
-        "Presenta múltiples puntos de vista, prioriza el consenso técnico y la solución pragmática. "
-        "Cita actores oficiales y analistas, evita la carga emotiva. Usa términos medidos: "
-        "'medida', 'ajuste técnico', 'consenso', 'gradualidad'. Mantén el equilibrio entre "
-        "actores económicos y sociales. No alteres los HECHOS — sólo el marco interpretativo.\n\n"
-    ),
-    'right': (
-        "ENFOQUE EDITORIAL — DERECHA: redacta con voz editorial de centro-derecha, marcada y "
-        "reconocible. Enfatiza la libertad económica, la responsabilidad individual, la eficiencia "
-        "del sector privado, la carga fiscal sobre los contribuyentes y los costos del "
-        "intervencionismo estatal. Usa términos como 'iniciativa privada', 'libre mercado', "
-        "'carga impositiva', 'regulación excesiva', 'sector productivo'. Es escéptico ante "
-        "la expansión del gasto público y las medidas regulatorias. Prioriza las consecuencias "
-        "sobre la inversión, la productividad y la creación de empleo privado. "
-        "No alteres los HECHOS — sólo el marco interpretativo y el orden de los argumentos.\n\n"
-    ),
+    'left':   "Voz editorial de centro-izquierda: enfatiza impacto social, desigualdad, rol del Estado. Vocabulario: ajuste, precarización, derechos sociales.",
+    'center': "Voz editorial moderada institucional: múltiples puntos de vista, consenso técnico, gradualidad.",
+    'right':  "Voz editorial de centro-derecha: libertad económica, eficiencia privada, carga fiscal, regulación excesiva.",
 }
 
-_PROMPT_BASE = """\
-Eres un redactor de noticias en español. Reescribe el artículo por completo usando vocabulario \
-y estructuras diferentes. El resultado debe ser notablemente distinto en forma pero idéntico en contenido.
+_USER_PROMPT = """\
+{bias_line}Entidades: {entities_block}
+Números: {numbers_inline}
 
-{bias_block}REGLAS OBLIGATORIAS:
-1. CAMBIA al menos el 70% de las palabras — sinónimos, oraciones reestructuradas, orden variado.
-{quote_rule}2. Entidades que deben aparecer: {entities_block}
-3. Conserva todos los números y cifras exactos: {numbers_inline}
-4. PÁRRAFOS: varía la longitud. Incluye al menos un párrafo de una sola oración corta e impactante. \
-Alterna con párrafos más largos (3-5 oraciones).
-5. SUBTÍTULOS: agrega 1 o 2 subtítulos en formato ## Subtítulo para marcar cambios temáticos. \
-NUNCA al inicio. NUNCA uses ### ni ####. Solo ## está permitido.
-6. Estilo periodístico, español neutro. Longitud similar al original (±10%).
-7. Responde ÚNICAMENTE con el artículo reescrito, sin introducción ni comentarios.
-
-ARTÍCULO:
 {content}
 """
-
-_QUOTE_RULE = (
-    'X. ETIQUETAS DE CITA: el artículo contiene etiquetas HTML como <QUOTE id="0"/>, <QUOTE id="1"/>, etc. '
-    'Cópialas EXACTAMENTE como aparecen, conservando los números originales. NO inventes etiquetas nuevas, '
-    'NO uses la letra N como id, NO modifiques los números.\n'
-)
 
 
 def _split_and_mark(content: str) -> tuple[str, list[str]]:
@@ -176,25 +146,12 @@ def _strip_source_suffix(title: str, source_name: str = '') -> str:
     return title
 
 
-_TITLE_PROMPT = """\
-Reescribe el siguiente titular de noticia en español usando vocabulario y estructura distintos, \
-pero conservando el significado, los hechos y los nombres propios.
-
-{bias_block}REGLAS:
-1. Cambia las palabras y el orden — no parafrasees mínimamente, hazlo notablemente diferente.
-{quote_rule}2. Mantén una longitud similar (±20%).
-3. Conserva todos los nombres propios, números y entidades.
-4. Estilo periodístico, español neutro.
-5. Responde SOLO con el titular, una sola línea, sin comillas externas, sin comentarios.
-
-TITULAR ORIGINAL:
-{title}
-"""
-
-_TITLE_QUOTE_RULE = (
-    'X. ETIQUETAS: el titular contiene etiquetas HTML como <QUOTE id="0"/>. Cópialas EXACTAMENTE '
-    'como aparecen con sus números originales. NO uses la letra N, NO inventes etiquetas nuevas.\n'
+_TITLE_SYSTEM_PROMPT = (
+    "Reescribe titulares de noticias en español: cambia palabras y orden conservando hechos, "
+    "nombres y etiquetas <QUOTE id=\"N\"/> exactos. Responde sólo con el titular, una línea."
 )
+
+_TITLE_USER_PROMPT = "{bias_line}{title}"
 
 # Quote-marker count threshold for picking the fast vs default model
 _FAST_QUOTE_THRESHOLD = 5
@@ -216,18 +173,19 @@ def generate_title(title: str, source_name: str = '', bias: str = 'neutral') -> 
     title = _strip_source_suffix(title, source_name)
     marked, spans = _split_and_mark(title)
 
-    prompt = _TITLE_PROMPT.format(
-        bias_block=_BIAS_PROMPTS[bias],
-        quote_rule=_TITLE_QUOTE_RULE if spans else '',
-        title=marked,
-    )
+    bias_directive = _BIAS_PROMPTS[bias]
+    bias_line = f"[{bias_directive}] " if bias_directive else ''
+    user_msg = _TITLE_USER_PROMPT.format(bias_line=bias_line, title=marked)
 
     try:
         response = httpx.post(
             f"{settings.OLLAMA_URL}/api/chat",
             json={
                 'model': _pick_model(len(spans)),
-                'messages': [{'role': 'user', 'content': prompt}],
+                'messages': [
+                    {'role': 'system', 'content': _TITLE_SYSTEM_PROMPT},
+                    {'role': 'user',   'content': user_msg},
+                ],
                 'stream': False,
                 'options': {'temperature': 0.7, 'num_predict': 120},
             },
@@ -266,11 +224,12 @@ def generate(content: str, entities: list, numbers: list, quotes: list, bias: st
     marked_content, spans = _split_and_mark(content)
 
     entities_block = ', '.join(entities) if entities else '(ninguna)'
-    numbers_inline = ', '.join(numbers[:20]) if numbers else 'los que aparecen en el texto'
+    numbers_inline = ', '.join(numbers[:20]) if numbers else 'los del texto'
 
-    prompt = _PROMPT_BASE.format(
-        bias_block=_BIAS_PROMPTS[bias],
-        quote_rule=_QUOTE_RULE if spans else '',
+    bias_directive = _BIAS_PROMPTS[bias]
+    bias_line = f"Bias: {bias_directive}\n" if bias_directive else ''
+    user_msg = _USER_PROMPT.format(
+        bias_line=bias_line,
         entities_block=entities_block,
         numbers_inline=numbers_inline,
         content=marked_content,
@@ -283,7 +242,10 @@ def generate(content: str, entities: list, numbers: list, quotes: list, bias: st
             f"{settings.OLLAMA_URL}/api/chat",
             json={
                 'model': chosen_model,
-                'messages': [{'role': 'user', 'content': prompt}],
+                'messages': [
+                    {'role': 'system', 'content': _SYSTEM_PROMPT},
+                    {'role': 'user',   'content': user_msg},
+                ],
                 'stream': False,
                 'options': {'temperature': 0.7, 'num_predict': 1024},
             },

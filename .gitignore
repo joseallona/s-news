@@ -45,6 +45,8 @@ celerybeat.pid
 
 # Model artifacts (use Hugging Face Hub or external storage)
 training/models/*/
+experiments/finetune/fused-model*/
+experiments/finetune/adapters/
 *.bin
 *.safetensors
 *.onnx

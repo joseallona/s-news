@@ -1,4 +1,7 @@
 from django.contrib import admin, messages
+from django.db.models import Count
+from django.db.models.expressions import RawSQL
+from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from .models import Source, Proxy
@@ -6,16 +9,58 @@ from .models import Source, Proxy
 
 @admin.register(Source)
 class SourceAdmin(ModelAdmin):
-    list_display = ['name', 'country_flag', 'topics_display', 'active', 'rewrite_enabled', 'scrape_interval', 'last_scraped_at', 'discovery_note']
+    list_display = ['name', 'country_flag', 'last_scrape_display', 'articles_display', 'topics_display', 'discovery_note']
     list_filter = ['active', 'rewrite_enabled', 'topics', 'country']
     search_fields = ['name', 'url', 'discovery_note']
     readonly_fields = ['last_scraped_at', 'created_at']
     filter_horizontal = ['topics']
     actions = ['activate_and_scrape', 'run_now', 'deactivate', 'stop_article_tasks']
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.annotate(
+            total_articles=Count('articles', distinct=True),
+            last_scrape_articles=RawSQL(
+                """(
+                    SELECT COUNT(*) FROM articles_article a
+                    WHERE a.source_id = sources_source.id
+                    AND sources_source.last_scraped_at IS NOT NULL
+                    AND a.scraped_at >= sources_source.last_scraped_at
+                        - (sources_source.scrape_interval * interval '1 minute')
+                )""",
+                [],
+            ),
+        )
+
+    def last_scrape_display(self, obj):
+        if not obj.last_scraped_at:
+            return '—'
+        local_dt = timezone.localtime(obj.last_scraped_at)
+        delta = timezone.now() - obj.last_scraped_at
+        total_minutes = int(delta.total_seconds() // 60)
+        if total_minutes < 60:
+            elapsed = f'{total_minutes}m ago'
+        else:
+            h, m = divmod(total_minutes, 60)
+            elapsed = f'{h}h {m}m ago'
+        return format_html(
+            '<span>{}<br><small style="opacity:.5;font-size:.75em">{}</small></span>',
+            elapsed,
+            local_dt.strftime('%d %b %H:%M'),
+        )
+    last_scrape_display.short_description = 'Last Scrape'
+    last_scrape_display.admin_order_field = 'last_scraped_at'
+
+    def articles_display(self, obj):
+        last = getattr(obj, 'last_scrape_articles', 0) or 0
+        total = getattr(obj, 'total_articles', 0) or 0
+        return f'{last}/{total}'
+    articles_display.short_description = 'Articles'
+    articles_display.admin_order_field = 'total_articles'
+
     def topics_display(self, obj):
         return ', '.join(t.name for t in obj.topics.all()) or '—'
-    topics_display.short_description = 'Topics'
+    topics_display.short_description = 'Topic'
 
     def activate_and_scrape(self, request, queryset):
         from tasks.scrape import scrape_source
